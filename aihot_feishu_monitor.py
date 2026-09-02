@@ -59,6 +59,7 @@ class Config:
     base_url: str
     mode: str
     category: str | None
+    categories: frozenset[str] | None
     take: int
     interval: int
     state_file: Path
@@ -158,6 +159,14 @@ def build_config(args: argparse.Namespace) -> Config:
     if category and category not in CATEGORY_LABELS:
         raise ConfigError(f"AIHOT_CATEGORY must be one of: {', '.join(CATEGORY_LABELS)}")
 
+    categories_raw = os.environ.get("AIHOT_CATEGORIES")
+    categories = None
+    if categories_raw:
+        categories = frozenset(c.strip() for c in categories_raw.split(",") if c.strip())
+        unknown = categories - set(CATEGORY_LABELS)
+        if unknown:
+            raise ConfigError(f"AIHOT_CATEGORIES has unknown value(s): {', '.join(sorted(unknown))}")
+
     take = args.take if args.take is not None else env_int("AIHOT_TAKE", 50)
     if not 1 <= take <= 100:
         raise ConfigError("take must be between 1 and 100")
@@ -178,6 +187,7 @@ def build_config(args: argparse.Namespace) -> Config:
         base_url=(os.environ.get("AIHOT_BASE_URL") or DEFAULT_BASE_URL).rstrip("/"),
         mode=mode,
         category=category,
+        categories=categories,
         take=take,
         interval=interval,
         state_file=state_file,
@@ -498,7 +508,10 @@ def fetch_items(config: Config) -> list[dict[str, Any]]:
     items = body.get("items")
     if not isinstance(items, list):
         raise RuntimeError("AI HOT items response missing items[]")
-    return [item for item in items if isinstance(item, dict) and item.get("id")]
+    items = [item for item in items if isinstance(item, dict) and item.get("id")]
+    if config.categories:
+        items = [item for item in items if item.get("category") in config.categories]
+    return items
 
 
 def get_seen_ids(config: Config, state: dict[str, Any]) -> list[str]:

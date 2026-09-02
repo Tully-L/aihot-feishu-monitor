@@ -12,6 +12,7 @@ class MonitorTests(unittest.TestCase):
             base_url="https://aihot.virxact.com",
             mode="selected",
             category=None,
+            categories=None,
             take=50,
             interval=60,
             state_file=Path("/tmp/aihot-test-state.json"),
