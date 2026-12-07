@@ -1,8 +1,24 @@
 # AI HOT（数字卡兹克）飞书实时提醒
 
-监控 `https://aihot.virxact.com/` 的公开 API，有新条目时以 `AI HOT（数字卡兹克）` 名称发送到飞书群自定义机器人。
+这个 Python 脚本为想在飞书群里跟进 AI 动态的团队制作新闻卡片，正文包含标题、来源和摘要，单条新闻有原文地址时还会提供「打开原文」按钮。
 
-## 方案
+**当前可用的是本地卡片预览。** 2026 年 12 月 8 日实测，默认数据源 `/api/public/fingerprint` 返回 HTTP 404。AI HOT 在响应中说明旧接口已于 10 月 31 日退役，建议改用 `https://aihot.news/api/v1/items`，按完整请求 URL 保存 ETag。当前版本仍使用旧协议，因此配置好飞书机器人也无法恢复实时新闻抓取。迁移需要同时调整请求和去重流程。[AI HOT 官方迁移说明](https://aihot.news/agent?tab=api#legacy-api-migration)
+
+## 先在终端预览一张卡片
+
+只需 Git 和 Python 3（已在 macOS 自带的 Python 3.9.6 验证），使用 Python 标准库，无需安装依赖或准备飞书机器人。
+
+```bash
+git clone https://github.com/Tully-L/aihot-feishu-monitor.git
+cd aihot-feishu-monitor
+python3 aihot_feishu_monitor.py --test-send --dry-run
+```
+
+![终端中生成的飞书测试卡片 JSON，含标题、摘要和「进入网站」按钮](assets/dry-run.png)
+
+这是脚本用内置测试条目生成的卡片 JSON。最后一行 `test message rendered` 表示本地预览完成。预览和 `--test-send` 都独立于新闻接口；移除 `--dry-run` 后，`--test-send` 会向已配置的飞书群实际发送测试消息。
+
+## 旧接口的监控流程
 
 - 数据源：优先轮询 `https://aihot.virxact.com/api/public/fingerprint`。
 - 拉取：只有 fingerprint 变化时才请求 `/api/public/items`。
@@ -30,13 +46,13 @@
 
 ## 本地运行
 
+在上面克隆的仓库目录中创建本地配置：
+
 ```bash
-git clone <repo-url>
-cd aihot-feishu-monitor
 cp .env.example .env
 ```
 
-编辑 `.env`，填入飞书 webhook 和可选 secret。
+编辑 `.env`，填入飞书 webhook 和可选 secret。`AIHOT_MODE=selected` 跟踪精选，改为 `all` 可跟踪全部。若只想接收某一类，可设置 `AIHOT_CATEGORY`，支持 `ai-models`（模型）、`ai-products`（产品）、`industry`（行业）、`paper`（论文）和 `tip`（技巧）。
 如果本机已有 `~/.claude/.feishu-webhook`，可以不填 `FEISHU_WEBHOOK_URL`；脚本会自动读取这个文件作为兜底。
 
 先测试飞书通道：
@@ -45,7 +61,7 @@ cp .env.example .env
 python3 aihot_feishu_monitor.py --env-file .env --test-send
 ```
 
-初始化监控基线：
+以下轮询命令记录旧版部署方式。使用兼容旧协议的数据源时，首次运行记录基线，避免把历史条目全部发到群里。默认数据源目前在这一步返回 HTTP 404。
 
 ```bash
 python3 aihot_feishu_monitor.py --env-file .env --once
@@ -57,13 +73,13 @@ python3 aihot_feishu_monitor.py --env-file .env --once
 python3 aihot_feishu_monitor.py --env-file .env --loop
 ```
 
-未配置 webhook 时可 dry-run：
+要试跑一次真实轮询，可用 `--dry-run`。此模式仍会访问 AI HOT 并更新去重状态；试跑时指定单独的状态文件，以免影响正式监控：
 
 ```bash
-python3 aihot_feishu_monitor.py --env-file .env --once --dry-run
+python3 aihot_feishu_monitor.py --env-file .env --once --dry-run --state-file "$(mktemp -d)/state.json"
 ```
 
-## launchd 常驻
+## 原部署方式：用 launchd 常驻
 
 模板在 `launchd/com.tully.aihot-feishu-monitor.plist.example`。
 模板里当前 Python 路径是 `/usr/bin/python3`，使用系统证书链访问 HTTPS，并通过 `-u` 让日志实时写入。
